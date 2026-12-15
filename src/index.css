@@ -363,3 +363,36 @@ button, input, select, textarea, label {
 @media (prefers-reduced-motion: reduce) {
   .vacancy-row-peek, .vacancy-heart-burst > svg { animation: none; }
 }
+
+/* ───────── Jobs page ───────── */
+.jobs-page { font-family: Inter, Onest, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.jx-chip {
+  display: inline-flex; flex: none; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid #dce9df; background: #fff; color: #1e293b;
+  font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s, background-color .15s;
+}
+.jx-chip:hover { border-color: #a7f3d0; background: #f6fbf8; }
+.jx-chip-on { border-color: #00a859; background: #ecfdf5; color: #065f46; }
+.jx-chip:focus-visible, .jx-seg:focus-visible, .jx-menu-item:focus-visible { outline: 2px solid #00a859; outline-offset: 2px; }
+.jx-chips { scrollbar-width: none; }
+.jx-chips::-webkit-scrollbar { display: none; }
+.jx-seg {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px;
+  border-radius: 12px; font-size: 15px; font-weight: 500; color: #475569; cursor: pointer; white-space: nowrap;
+}
+.jx-seg-on { background: #fff; color: #007a40; box-shadow: 0 1px 3px rgba(15, 23, 42, .1); }
+.jx-menu-item {
+  display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px;
+  border-radius: 12px; font-size: 14px; color: #1e293b; text-align: left; cursor: pointer;
+}
+.jx-menu-item:hover { background: #f6fbf8; }
+.jx-scroll { scrollbar-width: thin; scrollbar-color: #cfe3d6 transparent; }
+.vacancy-deck { scrollbar-width: none; overscroll-behavior-x: contain; }
+.vacancy-deck::-webkit-scrollbar { display: none; }
+@keyframes jx-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes jx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.jx-sheet { animation: jx-sheet-in .28s cubic-bezier(.2,.8,.2,1); }
+.jx-fade { animation: jx-fade-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .jx-sheet, .jx-fade { animation: none; } }

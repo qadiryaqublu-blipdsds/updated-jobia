@@ -45,13 +45,13 @@ interface VacancyRowProps {
   hintSwipe?: boolean;
 }
 
-const WhatsAppIcon = ({ className = '' }: { className?: string }) => (
+export const WhatsAppIcon = ({ className = '' }: { className?: string }) => (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
     <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38a9.9 9.9 0 0 0 4.74 1.21h.01c5.46 0 9.91-4.45 9.91-9.91A9.85 9.85 0 0 0 12.04 2Zm5.8 14.05c-.24.68-1.42 1.3-1.95 1.35-.5.05-.97.23-3.27-.68-2.76-1.09-4.5-3.92-4.64-4.1-.13-.18-1.1-1.47-1.1-2.8 0-1.33.7-1.99.95-2.26.24-.27.53-.34.71-.34h.51c.16 0 .38-.06.6.46.23.54.77 1.87.84 2 .07.14.11.3.02.48-.09.18-.13.29-.27.45-.13.16-.28.35-.4.47-.13.13-.27.28-.12.55.16.27.7 1.15 1.5 1.86 1.03.92 1.9 1.2 2.17 1.34.27.13.43.11.59-.07.16-.18.68-.79.86-1.06.18-.27.36-.23.6-.14.25.09 1.57.74 1.84.88.27.13.45.2.52.31.06.12.06.66-.18 1.34Z" />
   </svg>
 );
 
-const formatSalary = (v: Vacancy) => {
+export const formatSalary = (v: Vacancy) => {
   if (v.hideSalary) return null;
   const min = v.salaryMin ?? v.minSalary;
   const max = v.salaryMax ?? v.maxSalary;
@@ -66,14 +66,14 @@ const AZ_MONTHS = ['yan', 'fev', 'mar', 'apr', 'may', 'iyn', 'iyl', 'avq', 'sen'
 const fmtDate = (d: Date, withYear = false) =>
   `${d.getDate()} ${AZ_MONTHS[d.getMonth()]}${withYear ? ` ${d.getFullYear()}` : ''}`;
 
-const daysSince = (iso?: string) => {
+export const daysSince = (iso?: string) => {
   if (!iso) return null;
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return null;
   return Math.floor((Date.now() - t) / 86400000);
 };
 
-const formatPosted = (iso?: string) => {
+export const formatPosted = (iso?: string) => {
   const d = daysSince(iso);
   if (d === null) return iso || '';
   if (d <= 0) return 'Bu gün';
@@ -82,7 +82,7 @@ const formatPosted = (iso?: string) => {
   return fmtDate(new Date(iso!));
 };
 
-const formatDeadline = (iso?: string) => {
+export const formatDeadline = (iso?: string) => {
   if (!iso) return null;
   const t = new Date(iso);
   if (Number.isNaN(t.getTime())) return null;
@@ -92,6 +92,39 @@ const formatDeadline = (iso?: string) => {
 export const buildVacancyShareUrl = (id: string) => {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://jobia.az';
   return `${origin}/?job=${encodeURIComponent(id)}`;
+};
+
+export const vacancyShareText = (v: Vacancy) =>
+  `${v.title} — ${v.companyName}${v.city ? `, ${v.city}` : ''} | jobia.az`;
+
+export const vacancyShareLinks = (v: Vacancy) => {
+  const url = buildVacancyShareUrl(v.id);
+  const text = vacancyShareText(v);
+  return {
+    url,
+    text,
+    whatsapp: `https://wa.me/?text=${encodeURIComponent(`${text}\n${url}`)}`,
+    telegram: `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`,
+  };
+};
+
+/** Native share sheet on touch devices, clipboard elsewhere. Returns 'shared' | 'copied' | 'cancelled' | 'failed'. */
+export const shareVacancyLink = async (v: Vacancy): Promise<'shared' | 'copied' | 'cancelled' | 'failed'> => {
+  const { url, text } = vacancyShareLinks(v);
+  if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ title: v.title, text, url });
+      return 'shared';
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    return 'copied';
+  } catch {
+    return 'failed';
+  }
 };
 
 export const VacancyRow: React.FC<VacancyRowProps> = ({
@@ -125,7 +158,6 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
   const age = daysSince(vacancy.createdAt || vacancy.postedDate);
   const isNew = age !== null && age <= 3;
   const shareUrl = buildVacancyShareUrl(vacancy.id);
-  const shareText = `${vacancy.title} — ${vacancy.companyName}${vacancy.city ? `, ${vacancy.city}` : ''} | jobia.az`;
 
   // one-time discoverability peek
   useEffect(() => {
@@ -214,27 +246,17 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
 
   // ───── actions ─────
   const copyLink = async () => {
-    // Phones: the system share sheet. If it is missing or fails (not a user cancel), copy instead.
-    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
-      try {
-        await navigator.share({ title: vacancy.title, text: shareText, url: shareUrl });
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(shareUrl);
+    const result = await shareVacancyLink(vacancy);
+    if (result === 'copied') {
       setCopied(true);
       onToast?.('Vakansiya linki kopyalandı.');
       window.setTimeout(() => setCopied(false), 1600);
-    } catch {
+    } else if (result === 'failed') {
       onToast?.(`Link: ${shareUrl}`);
     }
   };
 
-  const waUrl = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${shareUrl}`)}`;
-  const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
+  const { whatsapp: waUrl, telegram: tgUrl } = vacancyShareLinks(vacancy);
 
   const posted = formatPosted(vacancy.createdAt || vacancy.postedDate);
 
