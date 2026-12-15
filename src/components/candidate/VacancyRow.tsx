@@ -214,21 +214,25 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
 
   // ───── actions ─────
   const copyLink = async () => {
-    try {
-      if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+    // Phones: the system share sheet. If it is missing or fails (not a user cancel), copy instead.
+    if (navigator.share && window.matchMedia('(pointer: coarse)').matches) {
+      try {
         await navigator.share({ title: vacancy.title, text: shareText, url: shareUrl });
         return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
       }
+    }
+    try {
       await navigator.clipboard.writeText(shareUrl);
       setCopied(true);
       onToast?.('Vakansiya linki kopyalandı.');
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      /* user cancelled share sheet or clipboard blocked */
+      onToast?.(`Link: ${shareUrl}`);
     }
   };
 
-  const openExternal = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
   const waUrl = `https://wa.me/?text=${encodeURIComponent(`${shareText}\n${shareUrl}`)}`;
   const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
 
@@ -289,26 +293,28 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
         >
           {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
         </button>
-        <button
-          type="button"
+        <a
+          href={waUrl}
+          target="_blank"
+          rel="noopener noreferrer"
           tabIndex={isOpen ? 0 : -1}
-          onClick={() => openExternal(waUrl)}
           title="WhatsApp ilə göndər"
           aria-label="WhatsApp ilə göndər"
           className={`${railBtn} bg-white text-[#25D366] hover:bg-[#25D366] hover:text-white`}
         >
           <WhatsAppIcon className="w-4 h-4" />
-        </button>
-        <button
-          type="button"
+        </a>
+        <a
+          href={tgUrl}
+          target="_blank"
+          rel="noopener noreferrer"
           tabIndex={isOpen ? 0 : -1}
-          onClick={() => openExternal(tgUrl)}
           title="Telegram ilə göndər"
           aria-label="Telegram ilə göndər"
           className={`${railBtn} bg-white text-[#229ED9] hover:bg-[#229ED9] hover:text-white`}
         >
           <Send className="w-4 h-4 -translate-x-px translate-y-px" />
-        </button>
+        </a>
         <button
           type="button"
           tabIndex={isOpen ? 0 : -1}
