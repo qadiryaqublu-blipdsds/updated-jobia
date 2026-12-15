@@ -34,7 +34,6 @@ import { VacancySwipeDeck } from './VacancySwipeDeck';
 /* ───────────────────────── storage helpers ───────────────────────── */
 
 const LIKED_KEY = 'jobia_liked_vacancies';
-const SWIPE_HINT_KEY = 'jobia_swipe_hint_seen';
 const VIEW_KEY = 'jobia_jobs_view';
 const SIDEBAR_KEY = 'jobia_jobs_filters_collapsed';
 
@@ -217,11 +216,6 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
       return next;
     });
 
-  const [showSwipeHint] = useState(() => {
-    if (readJSON(SWIPE_HINT_KEY, false)) return false;
-    writeJSON(SWIPE_HINT_KEY, true);
-    return true;
-  });
 
   // AI search
   const [aiLoading, setAiLoading] = useState(false);
@@ -759,7 +753,7 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
                       onQuickApply={onQuickApply ? () => onQuickApply(v) : undefined}
                       matchScore={scores[v.id] ?? null}
                       onToast={onShowToast}
-                      hintSwipe={idx === 0 && showSwipeHint}
+                      revealDelay={(idx % 6) * 160}
                     />
                     {aiResult?.reasons[v.id] && (
                       <p className="mt-1 flex gap-1.5 px-4 text-xs text-[#007a40]">
@@ -781,7 +775,7 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
                 </div>
               )}
               <p className="mt-4 hidden text-center text-xs text-slate-400 sm:block">
-                İpucu: sətrin sol kənarındakı ⋮⋮ tutacağa klikləyin — link, WhatsApp, Telegram və bəyən. İki klik — bəyən.
+                İpucu: sətrin sağ kənarındakı ♥ ucuna klikləyin — link, WhatsApp, Telegram və bəyən. İki klik — bəyən.
               </p>
             </div>
           )}

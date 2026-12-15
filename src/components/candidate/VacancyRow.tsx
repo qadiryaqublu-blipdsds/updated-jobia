@@ -10,23 +10,29 @@ import {
   Zap,
   Eye,
   Sparkles,
-  GripVertical,
   Check,
 } from 'lucide-react';
 
 /**
  * One vacancy in the job list.
  *
- * Swipe the row to the right (touch, pen or mouse drag) — or tap the grip on its left edge —
- * to reveal a slim action rail with, top to bottom:
- *   share link · WhatsApp · Telegram · like
- * Double-tap / double-click the row to like it (TikTok-style), with a heart burst.
- * Only one row is open at a time (controlled by the parent via isOpen / onOpenChange).
+ * A slim action rail lives on the RIGHT edge of every row: share link · WhatsApp · Telegram · like.
+ * - When a row first scrolls into view it slides the rail out, then tucks it away after 3 s,
+ *   leaving a small heart "tip" that invites a tap.
+ * - Tap the tip, or swipe the row left (touch, pen or mouse), to open it again; it auto-hides
+ *   after 3 s without interaction (hover / focus pauses the timer).
+ * - Double-tap / double-click the row to like it (TikTok-style), with a heart burst.
+ * Only one row is opened manually at a time (parent controls isOpen / onOpenChange).
  */
 
-const RAIL_WIDTH = 60;
-const OPEN_THRESHOLD = 28;
+const TIP_WIDTH = 20;
+const BTN_WIDTH = 52;
+const OPEN_THRESHOLD = 24;
 const DRAG_START = 8;
+const AUTO_HIDE_MS = 3000;
+
+// rows that already did their intro reveal during this page visit
+const revealedOnce = new Set<string>();
 
 interface VacancyRowProps {
   vacancy: Vacancy;
@@ -41,8 +47,10 @@ interface VacancyRowProps {
   onQuickApply?: () => void;
   matchScore?: number | null;
   onToast?: (msg: string) => void;
-  /** Plays a one-time "peek" animation so people discover the swipe. */
-  hintSwipe?: boolean;
+  /** Slide the rail out once when the row first scrolls into view, then tuck it away. */
+  autoReveal?: boolean;
+  /** Delay before the intro reveal (ms), used to stagger rows into a gentle wave. */
+  revealDelay?: number;
 }
 
 export const WhatsAppIcon = ({ className = '' }: { className?: string }) => (
@@ -140,35 +148,64 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
   onQuickApply,
   matchScore,
   onToast,
-  hintSwipe,
+  autoReveal = true,
+  revealDelay = 0,
 }) => {
   const [dragX, setDragX] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [burst, setBurst] = useState(0);
-  const [peek, setPeek] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [engaged, setEngaged] = useState(false); // hovered or focused → pause auto-hide
+  const rowRef = useRef<HTMLDivElement>(null);
 
   const start = useRef<{ x: number; y: number; base: number; axis: 'x' | 'y' | null } | null>(null);
   const movedRef = useRef(false);
   const lastTapRef = useRef(0);
   const singleTapTimer = useRef<number | null>(null);
 
-  const offset = dragX ?? (isOpen ? RAIL_WIDTH : 0);
+  const shown = isOpen || autoOpen;
+  const offset = dragX ?? (shown ? -BTN_WIDTH : 0);
   const salary = formatSalary(vacancy);
   const deadline = formatDeadline(vacancy.deadline);
   const age = daysSince(vacancy.createdAt || vacancy.postedDate);
   const isNew = age !== null && age <= 3;
   const shareUrl = buildVacancyShareUrl(vacancy.id);
 
-  // one-time discoverability peek
+  const closeRail = () => {
+    setAutoOpen(false);
+    if (isOpen) onOpenChange(false);
+  };
+
+  // intro reveal: once per row per page visit, when ≥60% of it is on screen
   useEffect(() => {
-    if (!hintSwipe) return;
-    const a = window.setTimeout(() => setPeek(true), 700);
-    const b = window.setTimeout(() => setPeek(false), 1700);
+    const el = rowRef.current;
+    if (!autoReveal || !el || revealedOnce.has(vacancy.id) || typeof IntersectionObserver === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let timer: number | null = null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((en) => en.isIntersecting)) {
+          io.disconnect();
+          revealedOnce.add(vacancy.id);
+          timer = window.setTimeout(() => setAutoOpen(true), 350 + revealDelay);
+        }
+      },
+      { threshold: 0.6 }
+    );
+    io.observe(el);
     return () => {
-      window.clearTimeout(a);
-      window.clearTimeout(b);
+      io.disconnect();
+      if (timer) window.clearTimeout(timer);
     };
-  }, [hintSwipe]);
+  }, [autoReveal, revealDelay, vacancy.id]);
+
+  // auto-hide 3 s after opening, paused while hovered / focused / dragged
+  useEffect(() => {
+    if (!shown || engaged || dragX !== null) return;
+    const t = window.setTimeout(closeRail, AUTO_HIDE_MS);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shown, engaged, dragX, isOpen]);
 
   useEffect(
     () => () => {
@@ -180,7 +217,7 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
   // ───── swipe (pointer events cover touch, pen and mouse) ─────
   const onPointerDown = (e: React.PointerEvent) => {
     if ((e.target as HTMLElement).closest('[data-no-swipe]')) return;
-    start.current = { x: e.clientX, y: e.clientY, base: isOpen ? RAIL_WIDTH : 0, axis: null };
+    start.current = { x: e.clientX, y: e.clientY, base: shown ? -BTN_WIDTH : 0, axis: null };
     movedRef.current = false;
   };
 
@@ -196,10 +233,10 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
     }
     if (s.axis !== 'x') return;
     movedRef.current = true;
-    // a little rubber-band past the rail width
+    // swipe LEFT opens; a little rubber-band past either end
     let next = s.base + dx;
-    if (next > RAIL_WIDTH) next = RAIL_WIDTH + (next - RAIL_WIDTH) * 0.25;
-    if (next < 0) next = next * 0.15;
+    if (next < -BTN_WIDTH) next = -BTN_WIDTH + (next + BTN_WIDTH) * 0.25;
+    if (next > 0) next = next * 0.15;
     setDragX(next);
   };
 
@@ -210,9 +247,10 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
       setDragX(null);
       return;
     }
-    const shouldOpen = s.base === 0 ? dragX > OPEN_THRESHOLD : dragX > RAIL_WIDTH - OPEN_THRESHOLD;
+    const shouldOpen = s.base === 0 ? dragX < -OPEN_THRESHOLD : dragX < -BTN_WIDTH + OPEN_THRESHOLD;
     setDragX(null);
-    onOpenChange(shouldOpen);
+    if (shouldOpen) onOpenChange(true);
+    else closeRail();
   };
 
   // ───── tap / double-tap ─────
@@ -227,8 +265,8 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
       return;
     }
     if ((e.target as HTMLElement).closest('[data-no-swipe]')) return;
-    if (isOpen) {
-      onOpenChange(false);
+    if (shown) {
+      closeRail();
       return;
     }
     const now = Date.now();
@@ -297,58 +335,82 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
     'flex-1 w-full flex items-center justify-center rounded-xl transition-all active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00a859]/50 cursor-pointer';
 
   return (
-    <div className="vacancy-row relative overflow-hidden rounded-2xl bg-[#f3f8f5]">
-      {/* Action rail (revealed on swipe) */}
-      <div
-        className="absolute inset-y-0 left-0 flex flex-col gap-1 p-1.5"
-        style={{ width: RAIL_WIDTH }}
-        aria-hidden={!isOpen}
-        data-no-swipe
-      >
-        <button
-          type="button"
-          tabIndex={isOpen ? 0 : -1}
-          onClick={copyLink}
-          title="Linki paylaş"
-          aria-label="Linki paylaş"
-          className={`${railBtn} ${copied ? 'bg-[#00a859] text-white' : 'bg-white text-slate-700 hover:text-[#007a40]'}`}
+    <div
+      ref={rowRef}
+      className="vacancy-row relative overflow-hidden rounded-2xl bg-[#ecfdf5]"
+      onPointerEnter={(e) => e.pointerType === 'mouse' && setEngaged(true)}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && setEngaged(false)}
+      onFocus={(e) => (e.target as HTMLElement).matches?.(':focus-visible') && setEngaged(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setEngaged(false)}
+    >
+      {/* Action buttons, revealed on the right when the card slides left */}
+      <div className="absolute inset-y-0 right-0" style={{ width: BTN_WIDTH }} data-no-swipe>
+        <div
+          className={`flex h-full flex-col gap-1 py-1.5 pr-1.5 transition-opacity duration-200 ${shown || dragX !== null ? 'opacity-100' : 'opacity-0'}`}
+          aria-hidden={!shown}
         >
-          {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-        </button>
-        <a
-          href={waUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          tabIndex={isOpen ? 0 : -1}
-          title="WhatsApp ilə göndər"
-          aria-label="WhatsApp ilə göndər"
-          className={`${railBtn} bg-white text-[#25D366] hover:bg-[#25D366] hover:text-white`}
-        >
-          <WhatsAppIcon className="w-4 h-4" />
-        </a>
-        <a
-          href={tgUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          tabIndex={isOpen ? 0 : -1}
-          title="Telegram ilə göndər"
-          aria-label="Telegram ilə göndər"
-          className={`${railBtn} bg-white text-[#229ED9] hover:bg-[#229ED9] hover:text-white`}
-        >
-          <Send className="w-4 h-4 -translate-x-px translate-y-px" />
-        </a>
-        <button
-          type="button"
-          tabIndex={isOpen ? 0 : -1}
-          onClick={like}
-          title={isLiked ? 'Bəyənməni geri al' : 'Bəyən'}
-          aria-label={isLiked ? 'Bəyənməni geri al' : 'Bəyən'}
-          aria-pressed={isLiked}
-          className={`${railBtn} ${isLiked ? 'bg-rose-500 text-white' : 'bg-white text-rose-500 hover:bg-rose-50'}`}
-        >
-          <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
-        </button>
+          <button
+            type="button"
+            tabIndex={shown ? 0 : -1}
+            onClick={copyLink}
+            title="Linki paylaş"
+            aria-label="Linki paylaş"
+            className={`${railBtn} ${copied ? 'bg-[#00a859] text-white' : 'bg-white text-slate-700 hover:text-[#007a40]'}`}
+          >
+            {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
+          </button>
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            tabIndex={shown ? 0 : -1}
+            title="WhatsApp ilə göndər"
+            aria-label="WhatsApp ilə göndər"
+            className={`${railBtn} bg-white text-[#25D366] hover:bg-[#25D366] hover:text-white`}
+          >
+            <WhatsAppIcon className="w-4 h-4" />
+          </a>
+          <a
+            href={tgUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            tabIndex={shown ? 0 : -1}
+            title="Telegram ilə göndər"
+            aria-label="Telegram ilə göndər"
+            className={`${railBtn} bg-white text-[#229ED9] hover:bg-[#229ED9] hover:text-white`}
+          >
+            <Send className="w-4 h-4 -translate-x-px translate-y-px" />
+          </a>
+          <button
+            type="button"
+            tabIndex={shown ? 0 : -1}
+            onClick={like}
+            title={isLiked ? 'Bəyənməni geri al' : 'Bəyən'}
+            aria-label={isLiked ? 'Bəyənməni geri al' : 'Bəyən'}
+            aria-pressed={isLiked}
+            className={`${railBtn} ${isLiked ? 'bg-rose-500 text-white' : 'bg-white text-rose-500 hover:bg-rose-50'}`}
+          >
+            <Heart className={`w-4 h-4 ${isLiked ? 'fill-current' : ''}`} />
+          </button>
+        </div>
       </div>
+
+      {/* Tip: always visible, slides with the card and invites a tap */}
+      <button
+        type="button"
+        onClick={() => (shown ? closeRail() : onOpenChange(true))}
+        aria-label={shown ? 'Paylaşım panelini bağla' : 'Paylaş və bəyən'}
+        aria-expanded={shown}
+        title="Paylaş və bəyən"
+        data-no-swipe
+        className={`group/tip absolute inset-y-0 right-0 z-[1] flex flex-col items-center justify-center gap-1 rounded-r-2xl bg-[#ecfdf5] text-rose-500 hover:bg-[#dcfce7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#00a859]/50 cursor-pointer ${
+          dragX === null ? 'transition-transform duration-300 ease-[cubic-bezier(.2,.8,.2,1)]' : ''
+        }`}
+        style={{ width: TIP_WIDTH, transform: `translateX(${offset}px)` }}
+      >
+        <Heart className={`vacancy-tip-heart w-3 h-3 ${isLiked ? 'fill-current' : ''} ${shown ? 'opacity-0' : ''}`} />
+        <span className={`h-5 w-[3px] rounded-full bg-[#00a859]/35 transition-all group-hover/tip:h-7 group-hover/tip:bg-[#00a859] ${shown ? 'opacity-0' : ''}`} />
+      </button>
 
       {/* Foreground card */}
       <article
@@ -357,28 +419,11 @@ export const VacancyRow: React.FC<VacancyRowProps> = ({
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
         onClick={onRowClick}
-        style={{ transform: `translateX(${offset}px)`, touchAction: 'pan-y' }}
+        style={{ transform: `translateX(${offset}px)`, marginRight: TIP_WIDTH, touchAction: 'pan-y' }}
         className={`group relative flex min-h-[148px] sm:min-h-[120px] select-none cursor-pointer items-stretch gap-3 sm:gap-5 rounded-2xl border bg-white p-4 sm:px-5 sm:py-4 ${
           dragX === null ? 'transition-transform duration-300 ease-[cubic-bezier(.2,.8,.2,1)]' : ''
-        } ${peek && !isOpen ? 'vacancy-row-peek' : ''} ${
-          isOpen ? 'border-[#a7f3d0] shadow-[-8px_0_24px_-12px_rgba(0,122,64,0.25)]' : 'border-[#e6eee9] hover:border-[#a7f3d0]'
-        }`}
+        } ${shown ? 'border-[#a7f3d0] shadow-[8px_0_24px_-12px_rgba(0,122,64,0.3)]' : 'border-[#e6eee9] hover:border-[#a7f3d0]'}`}
       >
-        {/* grip: tap to open the rail on desktop, visual cue on mobile */}
-        <button
-          type="button"
-          data-no-swipe
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenChange(!isOpen);
-          }}
-          aria-label={isOpen ? 'Paylaşım panelini bağla' : 'Paylaş və bəyən'}
-          aria-expanded={isOpen}
-          className="absolute left-0 top-1/2 -translate-y-1/2 flex h-10 w-3.5 items-center justify-center rounded-r-lg text-slate-300 transition-colors hover:bg-[#ecfdf5] hover:text-[#00a859] cursor-pointer"
-        >
-          <GripVertical className="w-3.5 h-3.5" />
-        </button>
-
         {/* logo */}
         {vacancy.companyLogo ? (
           <img
