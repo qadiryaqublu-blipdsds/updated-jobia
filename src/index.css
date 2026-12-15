@@ -315,3 +315,95 @@ button, input, select, textarea, label {
   }
 }
 
+
+/* ───────── AI CV Studio ───────── */
+@keyframes cv-studio-float {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(24px, -18px, 0) scale(1.08); }
+}
+.cv-studio-blob { animation: cv-studio-float 12s ease-in-out infinite; }
+.cv-studio-blob-delay { animation-delay: -6s; }
+
+@keyframes cv-studio-shine {
+  0% { transform: translateX(-120%) skewX(-20deg); }
+  60%, 100% { transform: translateX(220%) skewX(-20deg); }
+}
+.cv-studio-cta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: cv-studio-shine 3.2s ease-in-out infinite;
+}
+.cv-studio-cta:disabled::after { animation: none; display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cv-studio-blob, .cv-studio-cta::after { animation: none; }
+}
+.cv-studio { font-family: Inter, Onest, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.cv-studio-heading { font-family: Onest, Inter, system-ui, sans-serif; }
+
+/* ───────── Vacancy row: swipe hint + double-tap heart ───────── */
+@keyframes vacancy-row-peek {
+  0%, 100% { transform: translateX(0); }
+  35%, 60% { transform: translateX(34px); }
+}
+.vacancy-row-peek { animation: vacancy-row-peek 1s cubic-bezier(.2,.8,.2,1) 1; }
+
+@keyframes vacancy-heart-burst {
+  0% { opacity: 0; transform: scale(0.3); }
+  25% { opacity: 1; transform: scale(1.15); }
+  45% { transform: scale(0.95); }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.3) translateY(-12px); }
+}
+.vacancy-heart-burst > svg { animation: vacancy-heart-burst 0.85s ease-out forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vacancy-row-peek, .vacancy-heart-burst > svg { animation: none; }
+}
+
+/* ───────── Jobs page ───────── */
+.jobs-page { font-family: Inter, Onest, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.jx-chip {
+  display: inline-flex; flex: none; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 16px; border-radius: 999px;
+  border: 1px solid #dce9df; background: #fff; color: #1e293b;
+  font-size: 15px; font-weight: 500; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s, background-color .15s;
+}
+.jx-chip:hover { border-color: #a7f3d0; background: #f6fbf8; }
+.jx-chip-on { border-color: #00a859; background: #ecfdf5; color: #065f46; }
+.jx-chip:focus-visible, .jx-seg:focus-visible, .jx-menu-item:focus-visible { outline: 2px solid #00a859; outline-offset: 2px; }
+.jx-chips { scrollbar-width: none; }
+.jx-chips::-webkit-scrollbar { display: none; }
+.jx-seg {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px;
+  border-radius: 12px; font-size: 15px; font-weight: 500; color: #475569; cursor: pointer; white-space: nowrap;
+}
+.jx-seg-on { background: #fff; color: #007a40; box-shadow: 0 1px 3px rgba(15, 23, 42, .1); }
+.jx-menu-item {
+  display: flex; width: 100%; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px;
+  border-radius: 12px; font-size: 14px; color: #1e293b; text-align: left; cursor: pointer;
+}
+.jx-menu-item:hover { background: #f6fbf8; }
+.jx-scroll { scrollbar-width: thin; scrollbar-color: #cfe3d6 transparent; }
+.vacancy-deck { scrollbar-width: none; overscroll-behavior-x: contain; }
+.vacancy-deck::-webkit-scrollbar { display: none; }
+@keyframes jx-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes jx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.jx-sheet { animation: jx-sheet-in .28s cubic-bezier(.2,.8,.2,1); }
+.jx-fade { animation: jx-fade-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .jx-sheet, .jx-fade { animation: none; } }
+
+/* Vacancy row tip: two soft heartbeats to invite a tap */
+@keyframes vacancy-tip-beat {
+  0%, 100% { transform: scale(1); }
+  15% { transform: scale(1.35); }
+  30% { transform: scale(1); }
+  45% { transform: scale(1.25); }
+  60% { transform: scale(1); }
+}
+.vacancy-tip-heart { animation: vacancy-tip-beat 1.4s ease-in-out 4.2s 2; transition: opacity .2s; }
+@media (prefers-reduced-motion: reduce) { .vacancy-tip-heart { animation: none; } }
