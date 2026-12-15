@@ -16,10 +16,25 @@ import {
   HelpCircle,
   Compass,
   Calculator,
-  X
+  X,
+  Heart
 } from 'lucide-react';
 import { calculateApplicationMatchScore } from '../../utils/applicationMatcher';
 import { useLanguage } from '../../context/LanguageContext';
+import { VacancyRow } from './VacancyRow';
+
+const LIKED_KEY = 'jobia_liked_vacancies';
+const SWIPE_HINT_KEY = 'jobia_swipe_hint_seen';
+
+const readLiked = (): string[] => {
+  try {
+    const raw = localStorage.getItem(LIKED_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+};
 
 interface JobExplorerProps {
   vacancies: Vacancy[];
@@ -66,6 +81,35 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
   const [onlyBookmarked, setOnlyBookmarked] = useState(false);
   const [sortBy, setSortBy] = useState<'newest' | 'salary' | 'match'>('newest');
 
+  // Swipe rail: only one vacancy row open at a time
+  const [openRowId, setOpenRowId] = useState<string | null>(null);
+
+  // Likes are kept on this device (no backend yet), so they survive reloads but not device changes.
+  const [likedIds, setLikedIds] = useState<string[]>(readLiked);
+  const [onlyLiked, setOnlyLiked] = useState(false);
+  const toggleLike = (id: string) => {
+    setLikedIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem(LIKED_KEY, JSON.stringify(next));
+      } catch {
+        /* storage unavailable — keep in memory */
+      }
+      return next;
+    });
+  };
+
+  // One-time "peek" on the first row so people discover the swipe actions.
+  const [showSwipeHint] = useState(() => {
+    try {
+      if (localStorage.getItem(SWIPE_HINT_KEY)) return false;
+      localStorage.setItem(SWIPE_HINT_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+    return true;
+  });
+
   // Categories extraction
   const categories = useMemo(() => {
     const set = new Set<string>();
@@ -90,6 +134,7 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
       .filter((v) => {
         if (selectedCompany && v.companyName !== selectedCompany) return false;
         if (onlyBookmarked && !savedJobIds.includes(v.id)) return false;
+        if (onlyLiked && !likedIds.includes(v.id)) return false;
         if (selectedCategory !== 'all' && v.category !== selectedCategory) return false;
         if (selectedLocation !== 'all' && v.city !== selectedLocation) return false;
         if (selectedType !== 'all' && v.employmentType !== selectedType) return false;
@@ -123,6 +168,8 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
     vacancies,
     selectedCompany,
     onlyBookmarked,
+    onlyLiked,
+    likedIds,
     savedJobIds,
     selectedCategory,
     selectedLocation,
@@ -264,6 +311,7 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
           Tapılan vakansiyalar: <span className="text-slate-900 font-extrabold">{filteredVacancies.length}</span>
         </span>
 
+        <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => setOnlyBookmarked(!onlyBookmarked)}
@@ -276,6 +324,19 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
           {onlyBookmarked ? <BookmarkCheck className="w-3.5 h-3.5" /> : <Bookmark className="w-3.5 h-3.5" />}
           <span>Yadda saxlananlar ({savedJobIds.length})</span>
         </button>
+        {likedIds.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setOnlyLiked(!onlyLiked)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              onlyLiked ? 'bg-rose-500 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${onlyLiked ? 'fill-current' : 'text-rose-500'}`} />
+            <span>Bəyəndiklərim ({likedIds.length})</span>
+          </button>
+        )}
+        </div>
       </div>
 
       {/* Vacancies Grid / List */}
@@ -293,6 +354,7 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
               setSelectedLocation('all');
               setSelectedType('all');
               setOnlyBookmarked(false);
+              setOnlyLiked(false);
               onSelectCompany?.(null);
             }}
             className="mt-4 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs cursor-pointer"
@@ -301,164 +363,31 @@ export const JobExplorer: React.FC<JobExplorerProps> = ({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredVacancies.map((vacancy) => {
+        <div className="space-y-2.5" onKeyDown={(e) => e.key === 'Escape' && setOpenRowId(null)}>
+          {filteredVacancies.map((vacancy, idx) => {
             const isBookmarked = savedJobIds.includes(vacancy.id);
             const match = userCV ? calculateApplicationMatchScore(vacancy, userCV) : null;
 
             return (
-              <div
+              <VacancyRow
                 key={vacancy.id}
-                onClick={() => onSelectVacancy(vacancy)}
-                className="bg-white rounded-2xl p-5 border border-slate-200/80 hover:border-blue-300 shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between"
-              >
-                <div>
-                  {/* Top row: Logo, Company, Title, Bookmark */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3.5">
-                      {vacancy.companyLogo ? (
-                        <img
-                          src={vacancy.companyLogo}
-                          alt={vacancy.companyName}
-                          referrerPolicy="no-referrer"
-                          className="w-11 h-11 rounded-xl object-contain border border-slate-100 bg-slate-50 p-1 shrink-0"
-                        />
-                      ) : (
-                        <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 font-bold flex items-center justify-center text-sm shrink-0 border border-blue-100">
-                          {vacancy.companyName.slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectCompany?.(vacancy.companyName);
-                            }}
-                            className="text-xs font-semibold text-slate-600 hover:text-blue-600 transition-colors"
-                          >
-                            {vacancy.companyName}
-                          </span>
-                          {vacancy.isFeatured && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                              VIP
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 transition-colors line-clamp-1 mt-0.5">
-                          {vacancy.title}
-                        </h3>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleBookmark?.(vacancy.id);
-                        onShowToast?.(
-                          isBookmarked ? 'Vakansiya saxlananlardan silindi.' : 'Vakansiya yadda saxlanıldı.'
-                        );
-                      }}
-                      className={`p-2 rounded-xl transition-colors cursor-pointer shrink-0 ${
-                        isBookmarked
-                          ? 'text-blue-600 bg-blue-50'
-                          : 'text-slate-400 hover:text-slate-600 hover:bg-slate-100'
-                      }`}
-                    >
-                      {isBookmarked ? <BookmarkCheck className="w-4 h-4" /> : <Bookmark className="w-4 h-4" />}
-                    </button>
-                  </div>
-
-                  {/* Badges row: City, Employment, Salary */}
-                  <div className="flex flex-wrap items-center gap-2 mt-4 text-xs">
-                    {vacancy.city && (
-                      <span className="inline-flex items-center gap-1 text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                        <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                        {vacancy.city}
-                      </span>
-                    )}
-                    {vacancy.employmentType && (
-                      <span className="inline-flex items-center gap-1 text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                        <Briefcase className="w-3.5 h-3.5 text-slate-400" />
-                        {vacancy.employmentType}
-                      </span>
-                    )}
-                    {(vacancy.salaryMin || vacancy.salaryMax) && (
-                      <span className="inline-flex items-center gap-1 font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2.5 py-1 rounded-lg">
-                        <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                        {vacancy.salaryMin && vacancy.salaryMax
-                          ? `${vacancy.salaryMin} - ${vacancy.salaryMax} ${vacancy.currency || 'AZN'}`
-                          : vacancy.salaryMin
-                          ? `min. ${vacancy.salaryMin} ${vacancy.currency || 'AZN'}`
-                          : `max. ${vacancy.salaryMax} ${vacancy.currency || 'AZN'}`}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Skills tags */}
-                  {vacancy.skills && vacancy.skills.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      {vacancy.skills.slice(0, 4).map((sk) => (
-                        <span
-                          key={sk}
-                          className="text-[11px] font-medium text-slate-600 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded-md"
-                        >
-                          {sk}
-                        </span>
-                      ))}
-                      {vacancy.skills.length > 4 && (
-                        <span className="text-[11px] text-slate-400 font-medium self-center">
-                          +{vacancy.skills.length - 4}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {/* Bottom Row: AI Match Score & Action */}
-                <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                  {match ? (
-                    <div className="flex items-center gap-1.5 text-xs font-bold">
-                      <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                      <span className="text-slate-600">Uyğunluq:</span>
-                      <span
-                        className={`px-2 py-0.5 rounded-md text-xs ${
-                          match.overallScore >= 80
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : match.overallScore >= 60
-                            ? 'bg-blue-100 text-blue-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        %{match.overallScore}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-slate-400">
-                      {vacancy.postedDate || 'Bu gün'}
-                    </span>
-                  )}
-
-                  <div className="flex items-center gap-2">
-                    {onQuickApply && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onQuickApply(vacancy);
-                        }}
-                        className="text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl transition-all cursor-pointer"
-                      >
-                        Tez Müraciət
-                      </button>
-                    )}
-                    <span className="text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all">
-                      <ArrowRight className="w-4 h-4" />
-                    </span>
-                  </div>
-                </div>
-              </div>
+                vacancy={vacancy}
+                isOpen={openRowId === vacancy.id}
+                onOpenChange={(open) => setOpenRowId(open ? vacancy.id : null)}
+                isLiked={likedIds.includes(vacancy.id)}
+                onToggleLike={() => toggleLike(vacancy.id)}
+                isBookmarked={isBookmarked}
+                onToggleBookmark={() => {
+                  onToggleBookmark?.(vacancy.id);
+                  onShowToast?.(isBookmarked ? 'Vakansiya saxlananlardan silindi.' : 'Vakansiya yadda saxlanıldı.');
+                }}
+                onSelect={() => onSelectVacancy(vacancy)}
+                onSelectCompany={() => onSelectCompany?.(vacancy.companyName)}
+                onQuickApply={onQuickApply ? () => onQuickApply(vacancy) : undefined}
+                matchScore={match ? match.overallScore : null}
+                onToast={onShowToast}
+                hintSwipe={idx === 0 && showSwipeHint}
+              />
             );
           })}
         </div>
